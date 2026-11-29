@@ -15,18 +15,22 @@ const savedOrders = ref({})
 const sortStates = ref({})
 const draggingId = ref('')
 const theme = ref('dark')
+const now = ref(new Date())
 const lastModifiedDate = __BUILD_DATE__
+const lastModifiedMonthDay = String(lastModifiedDate).slice(5)
 let timer
 let historyTimer
+let clockTimer
 let controller
 let longPress = null
 const historyReady = new Set()
 const headlineNames = {
-  'nasdaq-future': 'Nasdaq 100 Futures',
-  'sp500-future': 'S&P 500 Futures',
-  'nikkei-225': 'Nikkei 225',
-  topix: 'TOPIX',
-  kospi: 'KOSPI'
+  'sp500-index': '指数',
+  'sp500-future': '期货',
+  'nasdaq-100-index': '指数',
+  'nasdaq-future': '期货',
+  'nikkei-225': '日经225',
+  topix: '东证'
 }
 
 function orderedRows(groupTitle, list) {
@@ -68,21 +72,38 @@ function sortMark(group, key) {
   return state.direction === 'desc' ? '↓' : '↑'
 }
 
-const groups = computed(() => [
-  { title: '中国', flag: '/flags/cn.svg', headlineIds: ['sse-composite', 'star-50'], rows: rows.value.filter(item => item.marketGroup === '中国' || (!item.marketGroup && ['index-cn', 'stock-cn'].includes(item.assetType))) },
-  { title: '美国', flag: '/flags/us.svg', headlineIds: ['nasdaq-future', 'sp500-future'], rows: rows.value.filter(item => item.marketGroup === '美国' || (!item.marketGroup && item.assetType === 'futures')) },
-  { title: '日本', flag: '/flags/jp.svg', headlineIds: ['nikkei-225', 'topix'], rows: rows.value.filter(item => item.marketGroup === '日本' || (!item.marketGroup && item.assetType === 'index-global')) },
-  { title: '韩国', flag: '/flags/kr.svg', headlineIds: ['kospi'], rows: rows.value.filter(item => item.marketGroup === '韩国' || (!item.marketGroup && item.assetType === 'stock-kr')) },
-  { title: '全球', flag: '', headlineIds: [], rows: rows.value.filter(item => item.marketGroup === '全球') }
-].map(group => ({
-  ...group,
-  headlineRows: group.headlineIds.map(id => group.rows.find(item => item.id === id)).filter(Boolean),
-  bodyRows: sortedRows(group.title, group.rows.filter(item => !group.headlineIds.includes(item.id)))
+const headlineSections = computed(() => [
+  { title: '标普', flag: '/flags/us.svg', headlineIds: ['sp500-future', 'sp500-index'] },
+  { title: '纳指', flag: '/flags/us.svg', headlineIds: ['nasdaq-future', 'nasdaq-100-index'] },
+  { title: '日本', flag: '/flags/jp.svg', headlineIds: ['nikkei-225', 'topix'] }
+].map(section => ({
+  ...section,
+  headlineRows: section.headlineIds.map(id => rows.value.find(item => item.id === id)).filter(Boolean)
 })))
+
+const allHeadlineIds = new Set(['sp500-future', 'sp500-index', 'nasdaq-future', 'nasdaq-100-index', 'nikkei-225', 'topix'])
+const groupRank = { 标普: 0, 纳指: 1, 日本: 2 }
+
+const tableRows = computed(() => {
+  const list = rows.value
+    .filter(item => !allHeadlineIds.has(item.id))
+    .sort((a, b) => (groupRank[a.marketGroup] ?? 9) - (groupRank[b.marketGroup] ?? 9))
+  return sortedRows('all', list)
+})
 
 const clock = computed(() => lastUpdated.value
   ? new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(lastUpdated.value)
   : '--:--:--')
+
+const usEasternTime = computed(() =>
+  new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'America/New_York',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false
+  }).format(now.value)
+)
 
 function formatPrice(value) {
   if (!Number.isFinite(value)) return '--'
@@ -199,8 +220,7 @@ function handlePointerMove(event) {
   event.preventDefault()
   const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-quote-id]')
   if (!target || target.dataset.group !== longPress.group || target.dataset.quoteId === longPress.id) return
-  const group = groups.value.find(item => item.title === longPress.group)
-  const ids = group?.bodyRows.map(item => item.id) || []
+  const ids = tableRows.value.map(item => item.id)
   const from = ids.indexOf(longPress.id)
   const to = ids.indexOf(target.dataset.quoteId)
   if (from < 0 || to < 0) return
@@ -234,107 +254,101 @@ onMounted(async () => {
   try { customSymbols.value = JSON.parse(localStorage.getItem('market-board-cn-symbols') || '[]') } catch { customSymbols.value = [] }
   try { savedOrders.value = JSON.parse(localStorage.getItem('market-board-orders') || '{}') } catch { savedOrders.value = {} }
   await Promise.all([fetchQuotes(), fetchIntraday()])
-  timer = window.setInterval(fetchQuotes, 1000)
+  timer = window.setInterval(fetchQuotes, 3000)
   historyTimer = window.setInterval(fetchIntraday, 5 * 60 * 1000)
+  clockTimer = window.setInterval(() => { now.value = new Date() }, 1000)
 })
-onBeforeUnmount(() => { clearInterval(timer); clearInterval(historyTimer); controller?.abort(); stopLongPress() })
+onBeforeUnmount(() => { clearInterval(timer); clearInterval(historyTimer); clearInterval(clockTimer); controller?.abort(); stopLongPress() })
 </script>
 
 <template>
   <main class="shell" :class="`theme-${theme}`">
-    <button class="theme-toggle" type="button" :aria-label="theme === 'dark' ? '切换到浅色模式' : '切换到深色模式'" :title="theme === 'dark' ? '切换到浅色模式' : '切换到深色模式'" @click="toggleTheme">
-      <span aria-hidden="true">{{ theme === 'dark' ? '☀' : '☾' }}</span>
-    </button>
     <div v-if="error" class="notice">{{ error }}</div>
     <div v-if="loading" class="loading">正在连接真实行情源…</div>
 
     <div class="dashboard-grid">
-      <section v-for="group in groups.slice(0, 2)" :key="group.title" class="market-group" :class="`market-${group.title}`">
-        <header class="group-title">
-          <div class="country-title" :title="group.title"><img class="flag" :src="group.flag" :alt="group.title" /></div>
-
-          <div class="headline-strip">
-            <div v-for="item in group.headlineRows" :key="item.id" class="headline-quote">
-              <span>{{ headlineNames[item.id] || item.name.replace('指数', '').replace('期货', '') }}</span>
+      <header class="top-headline-bar">
+        <div v-for="section in headlineSections" :key="section.title" class="headline-cluster">
+          <div v-if="section.title !== '日本'" class="country-title" :title="section.title">
+            <span class="country-label">{{ section.title }}</span>
+          </div>
+          <div v-for="item in section.headlineRows" :key="item.id" class="headline-quote">
+            <div class="headline-metric headline-primary">
+              <div class="headline-top">
+                <span>{{ headlineNames[item.id] || item.name }}</span>
+                <em :class="item.changePercent >= 0 ? 'up' : 'down'">{{ formatPercent(item.changePercent) }}</em>
+              </div>
               <strong :class="item.changePercent >= 0 ? 'up' : 'down'">{{ formatPrice(item.price) }}</strong>
-              <em :class="item.changePercent >= 0 ? 'up' : 'down'">{{ formatPercent(item.changePercent) }}</em>
+            </div>
+            <div v-if="Number.isFinite(item.high52w)" class="headline-metric">
+              <span>52周最高</span>
+              <strong>{{ formatPrice(item.high52w) }}</strong>
+            </div>
+            <div v-if="Number.isFinite(item.drawdownFrom52wHigh)" class="headline-metric">
+              <span>距52周最高</span>
+              <strong :class="item.drawdownFrom52wHigh >= 0 ? 'up' : 'down'">{{ formatPercent(item.drawdownFrom52wHigh) }}</strong>
             </div>
           </div>
-
-        </header>
-
-        <div class="table-card">
-          <div class="table-head row-grid" :class="{ 'premium-grid': ['美国', '日本'].includes(group.title) }">
-            <span>名称 / 代码</span><span>最新价</span>
-            <button v-if="['美国', '日本'].includes(group.title)" class="sort-head" type="button" @click="toggleSort(group.title, 'premiumRate')">溢价率 <i>{{ sortMark(group.title, 'premiumRate') }}</i></button>
-            <button v-if="['美国', '日本'].includes(group.title)" class="sort-head" type="button" @click="toggleSort(group.title, 'changePercent')">涨跌幅 <i>{{ sortMark(group.title, 'changePercent') }}</i></button>
-            <button v-if="['美国', '日本'].includes(group.title)" class="sort-head" type="button" @click="toggleSort(group.title, 'ytdChangePercent')">年初至今 <i>{{ sortMark(group.title, 'ytdChangePercent') }}</i></button>
-            <button v-if="['美国', '日本'].includes(group.title)" class="sort-head" type="button" @click="toggleSort(group.title, 'oneYearChangePercent')">近一年 <i>{{ sortMark(group.title, 'oneYearChangePercent') }}</i></button>
-            <span v-else>涨跌幅</span><span>分时</span>
+        </div>
+        <div class="header-actions">
+          <div class="headline-metric headline-primary header-modified">
+            <span>美东时间</span>
+            <strong>{{ usEasternTime }}</strong>
           </div>
-          <article v-for="item in group.bodyRows" :key="item.id" class="quote-row row-grid sortable-row" :class="{ dragging: draggingId === item.id, suspended: item.status === 'suspended', 'premium-grid': ['美国', '日本'].includes(group.title) }" :data-quote-id="item.id" :data-group="group.title" @pointerdown="startLongPress($event, group.title, item.id)">
+          <div class="headline-metric header-modified">
+            <span>修改时间</span>
+            <strong>{{ lastModifiedMonthDay }}</strong>
+          </div>
+          <button class="theme-toggle" type="button" :aria-label="theme === 'dark' ? '切换到浅色模式' : '切换到深色模式'" :title="theme === 'dark' ? '切换到浅色模式' : '切换到深色模式'" @click="toggleTheme">
+            <span aria-hidden="true">{{ theme === 'dark' ? '☀' : '☾' }}</span>
+          </button>
+        </div>
+      </header>
+
+      <section class="market-group">
+        <div class="table-card">
+          <div class="table-head row-grid premium-grid">
+            <span>名称 / 代码</span><span class="head-center">分时</span><span>最新价</span>
+            <button class="sort-head" type="button" @click="toggleSort('all', 'premiumRate')">溢价率 <i>{{ sortMark('all', 'premiumRate') }}</i></button>
+            <button class="sort-head" type="button" @click="toggleSort('all', 'changePercent')">涨跌幅 <i>{{ sortMark('all', 'changePercent') }}</i></button>
+            <button class="sort-head" type="button" @click="toggleSort('all', 'oneWeekChangePercent')">近一周 <i>{{ sortMark('all', 'oneWeekChangePercent') }}</i></button>
+            <button class="sort-head" type="button" @click="toggleSort('all', 'oneMonthChangePercent')">近一月 <i>{{ sortMark('all', 'oneMonthChangePercent') }}</i></button>
+            <button class="sort-head" type="button" @click="toggleSort('all', 'twoMonthChangePercent')">近二月 <i>{{ sortMark('all', 'twoMonthChangePercent') }}</i></button>
+            <button class="sort-head" type="button" @click="toggleSort('all', 'threeMonthChangePercent')">近三月 <i>{{ sortMark('all', 'threeMonthChangePercent') }}</i></button>
+            <button class="sort-head" type="button" @click="toggleSort('all', 'sixMonthChangePercent')">近半年 <i>{{ sortMark('all', 'sixMonthChangePercent') }}</i></button>
+            <button class="sort-head" type="button" @click="toggleSort('all', 'drawdownFrom52wHigh')">距52周高 <i>{{ sortMark('all', 'drawdownFrom52wHigh') }}</i></button>
+            <button class="sort-head" type="button" @click="toggleSort('all', 'ytdChangePercent')">年初至今 <i>{{ sortMark('all', 'ytdChangePercent') }}</i></button>
+            <button class="sort-head" type="button" @click="toggleSort('all', 'oneYearChangePercent')">近一年 <i>{{ sortMark('all', 'oneYearChangePercent') }}</i></button>
+            <button class="sort-head" type="button" @click="toggleSort('all', 'twoYearChangePercent')">近两年 <i>{{ sortMark('all', 'twoYearChangePercent') }}</i></button>
+            <button class="sort-head" type="button" @click="toggleSort('all', 'threeYearChangePercent')">近三年 <i>{{ sortMark('all', 'threeYearChangePercent') }}</i></button>
+            <button class="sort-head" type="button" @click="toggleSort('all', 'fiveYearChangePercent')">近五年 <i>{{ sortMark('all', 'fiveYearChangePercent') }}</i></button>
+            <button class="sort-head" type="button" @click="toggleSort('all', 'high52w')">52周高 <i>{{ sortMark('all', 'high52w') }}</i></button>
+            <button class="sort-head" type="button" @click="toggleSort('all', 'low52w')">52周低 <i>{{ sortMark('all', 'low52w') }}</i></button>
+          </div>
+          <article v-for="item in tableRows" :key="item.id" class="quote-row row-grid sortable-row premium-grid" :class="{ dragging: draggingId === item.id, suspended: item.status === 'suspended' }" :data-quote-id="item.id" data-group="all" @pointerdown="startLongPress($event, 'all', item.id)">
             <div class="identity">
               <strong>{{ item.name }}</strong>
               <span>{{ item.displayCode }} <em v-if="item.status === 'suspended'" class="suspended-badge">停牌</em></span>
               <button v-if="item.custom" class="remove" type="button" aria-label="删除自选" @click="removeStock(item.id.replace('custom-', ''))">×</button>
             </div>
-            <div class="price" :class="item.changePercent >= 0 ? 'up' : 'down'">{{ formatPrice(item.price) }}</div>
-            <div v-if="['美国', '日本'].includes(group.title)" class="premium" :class="item.premiumRate >= 0 ? 'up' : 'down'" :title="Number.isFinite(item.iopv) ? `参考值 ${formatPrice(item.iopv)}` : ''">{{ formatPercent(item.premiumRate) }}</div>
-            <div class="change" :class="item.changePercent >= 0 ? 'up' : 'down'">{{ formatPercent(item.changePercent) }}</div>
-            <div v-if="['美国', '日本'].includes(group.title)" class="ytd" :class="item.ytdChangePercent >= 0 ? 'up' : 'down'">{{ formatPercent(item.ytdChangePercent) }}</div>
-            <div v-if="['美国', '日本'].includes(group.title)" class="one-year" :class="item.oneYearChangePercent >= 0 ? 'up' : 'down'">{{ formatPercent(item.oneYearChangePercent) }}</div>
             <Sparkline :values="histories[item.id] || []" :positive="item.changePercent >= 0" />
+            <div class="price" :class="item.changePercent >= 0 ? 'up' : 'down'">{{ formatPrice(item.price) }}</div>
+            <div class="premium" :class="item.premiumRate == null ? 'muted' : (item.premiumRate >= 0 ? 'up' : 'down')" :title="Number.isFinite(item.iopv) ? `参考值 ${formatPrice(item.iopv)}` : ''">{{ formatPercent(item.premiumRate) }}</div>
+            <div class="change" :class="item.changePercent == null ? 'muted' : (item.changePercent >= 0 ? 'up' : 'down')">{{ formatPercent(item.changePercent) }}</div>
+            <div class="one-week" :class="item.oneWeekChangePercent == null ? 'muted' : (item.oneWeekChangePercent >= 0 ? 'up' : 'down')">{{ formatPercent(item.oneWeekChangePercent) }}</div>
+            <div class="one-month" :class="item.oneMonthChangePercent == null ? 'muted' : (item.oneMonthChangePercent >= 0 ? 'up' : 'down')">{{ formatPercent(item.oneMonthChangePercent) }}</div>
+            <div class="two-month" :class="item.twoMonthChangePercent == null ? 'muted' : (item.twoMonthChangePercent >= 0 ? 'up' : 'down')">{{ formatPercent(item.twoMonthChangePercent) }}</div>
+            <div class="three-month" :class="item.threeMonthChangePercent == null ? 'muted' : (item.threeMonthChangePercent >= 0 ? 'up' : 'down')">{{ formatPercent(item.threeMonthChangePercent) }}</div>
+            <div class="six-month" :class="item.sixMonthChangePercent == null ? 'muted' : (item.sixMonthChangePercent >= 0 ? 'up' : 'down')">{{ formatPercent(item.sixMonthChangePercent) }}</div>
+            <div class="drawdown-52w" :class="item.drawdownFrom52wHigh == null ? 'muted' : (item.drawdownFrom52wHigh >= 0 ? 'up' : 'down')">{{ formatPercent(item.drawdownFrom52wHigh) }}</div>
+            <div class="ytd" :class="item.ytdChangePercent == null ? 'muted' : (item.ytdChangePercent >= 0 ? 'up' : 'down')">{{ formatPercent(item.ytdChangePercent) }}</div>
+            <div class="one-year" :class="item.oneYearChangePercent == null ? 'muted' : (item.oneYearChangePercent >= 0 ? 'up' : 'down')">{{ formatPercent(item.oneYearChangePercent) }}</div>
+            <div class="two-year" :class="item.twoYearChangePercent == null ? 'muted' : (item.twoYearChangePercent >= 0 ? 'up' : 'down')">{{ formatPercent(item.twoYearChangePercent) }}</div>
+            <div class="three-year" :class="item.threeYearChangePercent == null ? 'muted' : (item.threeYearChangePercent >= 0 ? 'up' : 'down')">{{ formatPercent(item.threeYearChangePercent) }}</div>
+            <div class="five-year" :class="item.fiveYearChangePercent == null ? 'muted' : (item.fiveYearChangePercent >= 0 ? 'up' : 'down')">{{ formatPercent(item.fiveYearChangePercent) }}</div>
+            <div class="high-52w">{{ formatPrice(item.high52w) }}</div>
+            <div class="low-52w">{{ formatPrice(item.low52w) }}</div>
           </article>
-        </div>
-      </section>
-
-      <section class="market-group asia-group">
-        <div v-for="group in groups.slice(2)" :key="group.title" class="asia-section" :class="`market-${group.title}`">
-          <header class="group-title">
-            <div class="country-title" :title="group.title">
-              <img v-if="group.flag" class="flag" :src="group.flag" :alt="group.title" />
-              <span v-else class="global-mark">🌐 <b>全球</b></span>
-            </div>
-
-            <div class="headline-strip">
-              <div v-for="item in group.headlineRows" :key="item.id" class="headline-quote">
-                <span>{{ headlineNames[item.id] || item.name.replace('指数', '').replace('期货', '') }}</span>
-                <strong :class="item.changePercent >= 0 ? 'up' : 'down'">{{ formatPrice(item.price) }}</strong>
-                <em :class="item.changePercent >= 0 ? 'up' : 'down'">{{ formatPercent(item.changePercent) }}</em>
-              </div>
-              <div v-if="group.title === '韩国'" class="status header-status" :class="{ offline: error && !rows.length }">
-                <span class="pulse" />
-                <div><strong>{{ clock }}</strong><small>{{ latency == null ? '连接中' : `${latency} ms · 1秒刷新` }}</small></div>
-              </div>
-              <div v-if="group.title === '全球'" class="last-modified">
-                <small>最后修改</small><strong>{{ lastModifiedDate }}</strong>
-              </div>
-            </div>
-
-          </header>
-
-          <div class="table-card">
-            <div class="table-head row-grid" :class="{ 'premium-grid': ['美国', '日本'].includes(group.title) }">
-              <span>名称 / 代码</span><span>最新价</span>
-              <button v-if="['美国', '日本'].includes(group.title)" class="sort-head" type="button" @click="toggleSort(group.title, 'premiumRate')">溢价率 <i>{{ sortMark(group.title, 'premiumRate') }}</i></button>
-              <button v-if="['美国', '日本'].includes(group.title)" class="sort-head" type="button" @click="toggleSort(group.title, 'changePercent')">涨跌幅 <i>{{ sortMark(group.title, 'changePercent') }}</i></button>
-              <button v-if="['美国', '日本'].includes(group.title)" class="sort-head" type="button" @click="toggleSort(group.title, 'ytdChangePercent')">年初至今 <i>{{ sortMark(group.title, 'ytdChangePercent') }}</i></button>
-              <button v-if="['美国', '日本'].includes(group.title)" class="sort-head" type="button" @click="toggleSort(group.title, 'oneYearChangePercent')">近一年 <i>{{ sortMark(group.title, 'oneYearChangePercent') }}</i></button>
-              <span v-else>涨跌幅</span><span>分时</span>
-            </div>
-            <article v-for="item in group.bodyRows" :key="item.id" class="quote-row row-grid sortable-row" :class="{ dragging: draggingId === item.id, suspended: item.status === 'suspended', 'premium-grid': ['美国', '日本'].includes(group.title) }" :data-quote-id="item.id" :data-group="group.title" @pointerdown="startLongPress($event, group.title, item.id)">
-              <div class="identity">
-                <strong>{{ item.name }}</strong>
-                <span>{{ item.displayCode }} <em v-if="item.status === 'suspended'" class="suspended-badge">停牌</em></span>
-              </div>
-              <div class="price" :class="item.changePercent >= 0 ? 'up' : 'down'">{{ formatPrice(item.price) }}</div>
-              <div v-if="['美国', '日本'].includes(group.title)" class="premium" :class="item.premiumRate >= 0 ? 'up' : 'down'" :title="Number.isFinite(item.iopv) ? `参考值 ${formatPrice(item.iopv)}` : ''">{{ formatPercent(item.premiumRate) }}</div>
-              <div class="change" :class="item.changePercent >= 0 ? 'up' : 'down'">{{ formatPercent(item.changePercent) }}</div>
-              <div v-if="['美国', '日本'].includes(group.title)" class="ytd" :class="item.ytdChangePercent >= 0 ? 'up' : 'down'">{{ formatPercent(item.ytdChangePercent) }}</div>
-              <div v-if="['美国', '日本'].includes(group.title)" class="one-year" :class="item.oneYearChangePercent >= 0 ? 'up' : 'down'">{{ formatPercent(item.oneYearChangePercent) }}</div>
-              <Sparkline :values="histories[item.id] || []" :positive="item.changePercent >= 0" />
-            </article>
-          </div>
         </div>
       </section>
     </div>

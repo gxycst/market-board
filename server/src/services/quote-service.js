@@ -1,12 +1,17 @@
 import { instruments } from '../config/instruments.js'
 import { SinaProvider } from '../providers/sina.js'
+import { TencentProvider } from '../providers/tencent.js'
 import { YahooProvider } from '../providers/yahoo.js'
-import { TencentPremiumProvider } from '../providers/tencent-premium.js'
+import { CnbcProvider } from '../providers/cnbc.js'
 import { withCommonFields } from '../providers/base.js'
-import { getYtdChanges } from './ytd-service.js'
+import { getMultiYearChanges } from './multi-year-service.js'
 
-const providers = { sina: new SinaProvider(), yahoo: new YahooProvider() }
-const premiumProvider = new TencentPremiumProvider()
+const providers = {
+  sina: new SinaProvider(),
+  tencent: new TencentProvider(),
+  yahoo: new YahooProvider(),
+  cnbc: new CnbcProvider()
+}
 const cache = new Map()
 const pending = new Map()
 
@@ -21,9 +26,8 @@ function customCnInstruments(symbols = []) {
       name: '加载中',
       displayCode: `${symbol.slice(2)}.${symbol.slice(0, 2).toUpperCase()}`,
       assetType: 'stock-cn',
-      provider: 'sina',
+      provider: 'tencent',
       providerSymbol: symbol,
-      parser: 'sinaCnStock',
       custom: true
     }))
 }
@@ -43,27 +47,19 @@ async function refresh(customSymbols) {
     else errors.push(`${providerName}: ${result.reason?.message || 'unknown error'}`)
   })
   const data = requested.map(item => byId.get(item.id) || withCommonFields(item, { provider: item.provider }))
-  const premiumInstruments = requested.filter(item =>
-    ['美国', '日本'].includes(item.marketGroup) && /^(sh|sz)\d{6}$/.test(item.providerSymbol)
-  )
-  const ytdChanges = await getYtdChanges(premiumInstruments, data)
-  data.forEach(quote => Object.assign(quote, ytdChanges.get(quote.id) || {}))
-  try {
-    const premiums = await premiumProvider.fetchPremium(premiumInstruments)
-    data.forEach(quote => Object.assign(quote, premiums.get(quote.id) || {}))
-  } catch (error) {
-    errors.push(`溢价率/近一年: ${error?.message || 'unknown error'}`)
-  }
+  const cnEtfs = requested.filter(item => item.provider === 'tencent' && /^(sh|sz)\d{6}$/.test(item.providerSymbol))
+  const multiYear = await getMultiYearChanges(cnEtfs, data)
+  data.forEach(quote => Object.assign(quote, multiYear.get(quote.id) || {}))
   for (const quote of data) {
     if (quote.error) errors.push(`${quote.name}: ${quote.error}`)
   }
-  return { data, errors, serverTime: new Date().toISOString(), refreshIntervalMs: 1000 }
+  return { data, errors, serverTime: new Date().toISOString(), refreshIntervalMs: 3000 }
 }
 
 export async function getQuotes(customSymbols = []) {
   const key = [...new Set(customSymbols)].sort().join(',')
   const cached = cache.get(key)
-  if (cached && Date.now() - cached.time < 750) return { ...cached.value, cached: true }
+  if (cached && Date.now() - cached.time < 2500) return { ...cached.value, cached: true }
   if (!pending.has(key)) {
     pending.set(key, refresh(customSymbols)
       .then(value => { cache.set(key, { value, time: Date.now() }); return value })
