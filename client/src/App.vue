@@ -15,6 +15,8 @@ const savedOrders = ref({})
 const sortStates = ref({})
 const draggingId = ref('')
 const theme = ref('dark')
+const activeTab = ref('标普')
+const tabOptions = ['标普', '纳指', '日本', '中国']
 const now = ref(new Date())
 const lastModifiedDate = __BUILD_DATE__
 const lastModifiedMonthDay = String(lastModifiedDate).slice(5)
@@ -30,7 +32,10 @@ const headlineNames = {
   'nasdaq-100-index': '指数',
   'nasdaq-future': '期货',
   'nikkei-225': '日经225',
-  topix: '东证'
+  topix: '东证',
+  'sse-composite': '上证',
+  'star-50': '科创50',
+  'chinext-index': '创业板指'
 }
 
 function orderedRows(groupTitle, list) {
@@ -43,13 +48,75 @@ function orderedRows(groupTitle, list) {
   })
 }
 
+const tierRules = {
+  low: [
+    { level: 1, threshold: -5, allocation: '10%', note: '轻仓试探' },
+    { level: 2, threshold: -10, allocation: '10%', note: '标准调整' },
+    { level: 3, threshold: -15, allocation: '20%', note: '熊市发力' },
+    { level: 4, threshold: -20, allocation: '30%', note: '恐慌重仓' },
+    { level: 5, threshold: -28, allocation: '30%', note: '极端兜底' }
+  ],
+  medium: [
+    { level: 1, threshold: -6, allocation: '10%', note: '轻仓试探' },
+    { level: 2, threshold: -12, allocation: '10%', note: '标准调整' },
+    { level: 3, threshold: -18, allocation: '20%', note: '熊市发力' },
+    { level: 4, threshold: -24, allocation: '30%', note: '恐慌重仓' },
+    { level: 5, threshold: -30, allocation: '30%', note: '极端兜底' }
+  ],
+  high: [
+    { level: 1, threshold: -10, allocation: '10%', note: '轻仓试探' },
+    { level: 2, threshold: -15, allocation: '10%', note: '标准调整' },
+    { level: 3, threshold: -20, allocation: '20%', note: '熊市发力' },
+    { level: 4, threshold: -28, allocation: '30%', note: '恐慌重仓' },
+    { level: 5, threshold: -35, allocation: '30%', note: '极端兜底' }
+  ]
+}
+
+const tierLegendGroups = [
+  { key: 'low', label: '标普（低波）', tabs: ['标普'], rules: tierRules.low },
+  { key: 'medium', label: '东证 TOPIX（中低波）', tabs: ['日本'], rules: tierRules.medium },
+  { key: 'high', label: '纳指 / 日经（高波）', tabs: ['纳指', '日本'], rules: tierRules.high }
+]
+
+function getTierRuleSet(item) {
+  if (item.marketGroup === '标普') return tierRules.low
+  if (item.id === 'topix' || item.id === 'japan-topix-etf-csop') return tierRules.medium
+  return tierRules.high
+}
+
+function getTriggerTier(item) {
+  if (item?.marketGroup === '中国') return { level: 0, label: '--', tooltip: '' }
+  const drawdown = item?.drawdownFrom52wHigh
+  if (!Number.isFinite(drawdown)) return { level: 0, label: '--', tooltip: '' }
+  const rules = getTierRuleSet(item)
+  let matched = null
+  for (const rule of rules) {
+    if (drawdown <= rule.threshold) matched = rule
+  }
+  if (!matched) {
+    const first = rules[0]
+    return {
+      level: 0,
+      label: '--',
+      tooltip: `未触发 · 1档阈值 ${first.threshold}%（还差 ${Math.abs(first.threshold - drawdown).toFixed(2)}%）`
+    }
+  }
+  const next = rules.find(rule => rule.level === matched.level + 1)
+  const nextHint = next ? ` · 下一档 ${next.level}档(${next.threshold}%)` : ' · 已达最高档'
+  return {
+    level: matched.level,
+    label: `${matched.level}档`,
+    tooltip: `已触发 ${matched.level}档(${matched.threshold}%) · 建议仓位 ${matched.allocation}${nextHint}`
+  }
+}
+
 function sortedRows(groupTitle, list) {
   const ordered = orderedRows(groupTitle, list)
   const sort = sortStates.value[groupTitle]
   if (!sort?.key) return ordered
   return [...ordered].sort((a, b) => {
-    const aValue = a[sort.key]
-    const bValue = b[sort.key]
+    const aValue = sort.key === 'triggerTier' ? getTriggerTier(a).level : a[sort.key]
+    const bValue = sort.key === 'triggerTier' ? getTriggerTier(b).level : b[sort.key]
     if (!Number.isFinite(aValue)) return 1
     if (!Number.isFinite(bValue)) return -1
     return (aValue - bValue) * (sort.direction === 'asc' ? 1 : -1)
@@ -75,21 +142,28 @@ function sortMark(group, key) {
 const headlineSections = computed(() => [
   { title: '标普', flag: '/flags/us.svg', headlineIds: ['sp500-future', 'sp500-index'] },
   { title: '纳指', flag: '/flags/us.svg', headlineIds: ['nasdaq-future', 'nasdaq-100-index'] },
-  { title: '日本', flag: '/flags/jp.svg', headlineIds: ['nikkei-225', 'topix'] }
+  { title: '日本', flag: '/flags/jp.svg', headlineIds: ['nikkei-225', 'topix'] },
+  { title: '中国', flag: '/flags/cn.svg', headlineIds: ['sse-composite', 'star-50', 'chinext-index'] }
 ].map(section => ({
   ...section,
   headlineRows: section.headlineIds.map(id => rows.value.find(item => item.id === id)).filter(Boolean)
 })))
 
-const allHeadlineIds = new Set(['sp500-future', 'sp500-index', 'nasdaq-future', 'nasdaq-100-index', 'nikkei-225', 'topix'])
-const groupRank = { 标普: 0, 纳指: 1, 日本: 2 }
+const allHeadlineIds = new Set(['sp500-future', 'sp500-index', 'nasdaq-future', 'nasdaq-100-index', 'nikkei-225', 'topix', 'sse-composite', 'chinext-index'])
+
+const activeHeadlineSection = computed(() =>
+  headlineSections.value.find(section => section.title === activeTab.value) || headlineSections.value[0]
+)
 
 const tableRows = computed(() => {
-  const list = rows.value
-    .filter(item => !allHeadlineIds.has(item.id))
-    .sort((a, b) => (groupRank[a.marketGroup] ?? 9) - (groupRank[b.marketGroup] ?? 9))
-  return sortedRows('all', list)
+  const list = rows.value.filter(item => !allHeadlineIds.has(item.id) && item.marketGroup === activeTab.value)
+  return sortedRows(activeTab.value, list)
 })
+
+function selectTab(tab) {
+  activeTab.value = tab
+  localStorage.setItem('market-board-active-tab', tab)
+}
 
 const clock = computed(() => lastUpdated.value
   ? new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(lastUpdated.value)
@@ -251,6 +325,8 @@ function startLongPress(event, group, id) {
 
 onMounted(async () => {
   applyTheme(localStorage.getItem('market-board-theme') === 'light' ? 'light' : 'dark')
+  const savedTab = localStorage.getItem('market-board-active-tab')
+  if (tabOptions.includes(savedTab)) activeTab.value = savedTab
   try { customSymbols.value = JSON.parse(localStorage.getItem('market-board-cn-symbols') || '[]') } catch { customSymbols.value = [] }
   try { savedOrders.value = JSON.parse(localStorage.getItem('market-board-orders') || '{}') } catch { savedOrders.value = {} }
   await Promise.all([fetchQuotes(), fetchIntraday()])
@@ -268,11 +344,21 @@ onBeforeUnmount(() => { clearInterval(timer); clearInterval(historyTimer); clear
 
     <div class="dashboard-grid">
       <header class="top-headline-bar">
-        <div v-for="section in headlineSections" :key="section.title" class="headline-cluster">
-          <div v-if="section.title !== '日本'" class="country-title" :title="section.title">
-            <span class="country-label">{{ section.title }}</span>
-          </div>
-          <div v-for="item in section.headlineRows" :key="item.id" class="headline-quote">
+        <nav class="market-tabs" role="tablist" aria-label="市场分类">
+          <button
+            v-for="tab in tabOptions"
+            :key="tab"
+            class="market-tab"
+            :class="{ active: activeTab === tab }"
+            type="button"
+            role="tab"
+            :aria-selected="activeTab === tab"
+            @click="selectTab(tab)"
+          >{{ tab }}</button>
+        </nav>
+
+        <div v-if="activeHeadlineSection" class="headline-cluster">
+          <div v-for="item in activeHeadlineSection.headlineRows" :key="item.id" class="headline-quote">
             <div class="headline-metric headline-primary">
               <div class="headline-top">
                 <span>{{ headlineNames[item.id] || item.name }}</span>
@@ -284,18 +370,25 @@ onBeforeUnmount(() => { clearInterval(timer); clearInterval(historyTimer); clear
               <span>52周最高</span>
               <strong>{{ formatPrice(item.high52w) }}</strong>
             </div>
-            <div v-if="Number.isFinite(item.drawdownFrom52wHigh)" class="headline-metric">
-              <span>距52周最高</span>
+            <div v-if="Number.isFinite(item.drawdownFrom52wHigh)" class="headline-metric" :title="getTriggerTier(item).tooltip">
+              <div class="headline-top">
+                <span>距52周最高</span>
+                <b v-if="getTriggerTier(item).level > 0" class="tier-pill" :class="`tier-${getTriggerTier(item).level}`">{{ getTriggerTier(item).label }}</b>
+              </div>
               <strong :class="item.drawdownFrom52wHigh >= 0 ? 'up' : 'down'">{{ formatPercent(item.drawdownFrom52wHigh) }}</strong>
+            </div>
+            <div v-if="Number.isFinite(item.low52w)" class="headline-metric">
+              <span>52周最低</span>
+              <strong>{{ formatPrice(item.low52w) }}</strong>
             </div>
           </div>
         </div>
         <div class="header-actions">
-          <div class="headline-metric headline-primary header-modified">
+          <div v-if="activeTab !== '中国'" class="headline-metric headline-primary header-modified">
             <span>美东时间</span>
             <strong>{{ usEasternTime }}</strong>
           </div>
-          <div class="headline-metric header-modified">
+          <div v-if="activeTab !== '中国'" class="headline-metric header-modified">
             <span>修改时间</span>
             <strong>{{ lastModifiedMonthDay }}</strong>
           </div>
@@ -307,25 +400,26 @@ onBeforeUnmount(() => { clearInterval(timer); clearInterval(historyTimer); clear
 
       <section class="market-group">
         <div class="table-card">
-          <div class="table-head row-grid premium-grid">
+          <div class="table-head row-grid premium-grid" :class="{ 'no-tier-grid': activeTab === '中国' }">
             <span>名称 / 代码</span><span class="head-center">分时</span><span>最新价</span>
-            <button class="sort-head" type="button" @click="toggleSort('all', 'premiumRate')">溢价率 <i>{{ sortMark('all', 'premiumRate') }}</i></button>
-            <button class="sort-head" type="button" @click="toggleSort('all', 'changePercent')">涨跌幅 <i>{{ sortMark('all', 'changePercent') }}</i></button>
-            <button class="sort-head" type="button" @click="toggleSort('all', 'oneWeekChangePercent')">近一周 <i>{{ sortMark('all', 'oneWeekChangePercent') }}</i></button>
-            <button class="sort-head" type="button" @click="toggleSort('all', 'oneMonthChangePercent')">近一月 <i>{{ sortMark('all', 'oneMonthChangePercent') }}</i></button>
-            <button class="sort-head" type="button" @click="toggleSort('all', 'twoMonthChangePercent')">近二月 <i>{{ sortMark('all', 'twoMonthChangePercent') }}</i></button>
-            <button class="sort-head" type="button" @click="toggleSort('all', 'threeMonthChangePercent')">近三月 <i>{{ sortMark('all', 'threeMonthChangePercent') }}</i></button>
-            <button class="sort-head" type="button" @click="toggleSort('all', 'sixMonthChangePercent')">近半年 <i>{{ sortMark('all', 'sixMonthChangePercent') }}</i></button>
-            <button class="sort-head" type="button" @click="toggleSort('all', 'drawdownFrom52wHigh')">距52周高 <i>{{ sortMark('all', 'drawdownFrom52wHigh') }}</i></button>
-            <button class="sort-head" type="button" @click="toggleSort('all', 'ytdChangePercent')">年初至今 <i>{{ sortMark('all', 'ytdChangePercent') }}</i></button>
-            <button class="sort-head" type="button" @click="toggleSort('all', 'oneYearChangePercent')">近一年 <i>{{ sortMark('all', 'oneYearChangePercent') }}</i></button>
-            <button class="sort-head" type="button" @click="toggleSort('all', 'twoYearChangePercent')">近两年 <i>{{ sortMark('all', 'twoYearChangePercent') }}</i></button>
-            <button class="sort-head" type="button" @click="toggleSort('all', 'threeYearChangePercent')">近三年 <i>{{ sortMark('all', 'threeYearChangePercent') }}</i></button>
-            <button class="sort-head" type="button" @click="toggleSort('all', 'fiveYearChangePercent')">近五年 <i>{{ sortMark('all', 'fiveYearChangePercent') }}</i></button>
-            <button class="sort-head" type="button" @click="toggleSort('all', 'high52w')">52周高 <i>{{ sortMark('all', 'high52w') }}</i></button>
-            <button class="sort-head" type="button" @click="toggleSort('all', 'low52w')">52周低 <i>{{ sortMark('all', 'low52w') }}</i></button>
+            <button class="sort-head" type="button" @click="toggleSort(activeTab, 'premiumRate')">溢价率 <i>{{ sortMark(activeTab, 'premiumRate') }}</i></button>
+            <button class="sort-head" type="button" @click="toggleSort(activeTab, 'changePercent')">涨跌幅 <i>{{ sortMark(activeTab, 'changePercent') }}</i></button>
+            <button class="sort-head" type="button" @click="toggleSort(activeTab, 'oneWeekChangePercent')">近一周 <i>{{ sortMark(activeTab, 'oneWeekChangePercent') }}</i></button>
+            <button class="sort-head" type="button" @click="toggleSort(activeTab, 'oneMonthChangePercent')">近一月 <i>{{ sortMark(activeTab, 'oneMonthChangePercent') }}</i></button>
+            <button class="sort-head" type="button" @click="toggleSort(activeTab, 'twoMonthChangePercent')">近二月 <i>{{ sortMark(activeTab, 'twoMonthChangePercent') }}</i></button>
+            <button class="sort-head" type="button" @click="toggleSort(activeTab, 'threeMonthChangePercent')">近三月 <i>{{ sortMark(activeTab, 'threeMonthChangePercent') }}</i></button>
+            <button class="sort-head" type="button" @click="toggleSort(activeTab, 'sixMonthChangePercent')">近半年 <i>{{ sortMark(activeTab, 'sixMonthChangePercent') }}</i></button>
+            <button class="sort-head" type="button" @click="toggleSort(activeTab, 'drawdownFrom52wHigh')">距52周高 <i>{{ sortMark(activeTab, 'drawdownFrom52wHigh') }}</i></button>
+            <button v-if="activeTab !== '中国'" class="sort-head" type="button" @click="toggleSort(activeTab, 'triggerTier')">档位 <i>{{ sortMark(activeTab, 'triggerTier') }}</i></button>
+            <button class="sort-head" type="button" @click="toggleSort(activeTab, 'ytdChangePercent')">年初至今 <i>{{ sortMark(activeTab, 'ytdChangePercent') }}</i></button>
+            <button class="sort-head" type="button" @click="toggleSort(activeTab, 'oneYearChangePercent')">近一年 <i>{{ sortMark(activeTab, 'oneYearChangePercent') }}</i></button>
+            <button class="sort-head" type="button" @click="toggleSort(activeTab, 'twoYearChangePercent')">近两年 <i>{{ sortMark(activeTab, 'twoYearChangePercent') }}</i></button>
+            <button class="sort-head" type="button" @click="toggleSort(activeTab, 'threeYearChangePercent')">近三年 <i>{{ sortMark(activeTab, 'threeYearChangePercent') }}</i></button>
+            <button class="sort-head" type="button" @click="toggleSort(activeTab, 'fiveYearChangePercent')">近五年 <i>{{ sortMark(activeTab, 'fiveYearChangePercent') }}</i></button>
+            <button class="sort-head" type="button" @click="toggleSort(activeTab, 'high52w')">52周高 <i>{{ sortMark(activeTab, 'high52w') }}</i></button>
+            <button class="sort-head" type="button" @click="toggleSort(activeTab, 'low52w')">52周低 <i>{{ sortMark(activeTab, 'low52w') }}</i></button>
           </div>
-          <article v-for="item in tableRows" :key="item.id" class="quote-row row-grid sortable-row premium-grid" :class="{ dragging: draggingId === item.id, suspended: item.status === 'suspended' }" :data-quote-id="item.id" data-group="all" @pointerdown="startLongPress($event, 'all', item.id)">
+          <article v-for="item in tableRows" :key="item.id" class="quote-row row-grid sortable-row premium-grid" :class="{ dragging: draggingId === item.id, suspended: item.status === 'suspended', 'no-tier-grid': activeTab === '中国' }" :data-quote-id="item.id" :data-group="activeTab" @pointerdown="startLongPress($event, activeTab, item.id)">
             <div class="identity">
               <strong>{{ item.name }}</strong>
               <span>{{ item.displayCode }} <em v-if="item.status === 'suspended'" class="suspended-badge">停牌</em></span>
@@ -341,6 +435,10 @@ onBeforeUnmount(() => { clearInterval(timer); clearInterval(historyTimer); clear
             <div class="three-month" :class="item.threeMonthChangePercent == null ? 'muted' : (item.threeMonthChangePercent >= 0 ? 'up' : 'down')">{{ formatPercent(item.threeMonthChangePercent) }}</div>
             <div class="six-month" :class="item.sixMonthChangePercent == null ? 'muted' : (item.sixMonthChangePercent >= 0 ? 'up' : 'down')">{{ formatPercent(item.sixMonthChangePercent) }}</div>
             <div class="drawdown-52w" :class="item.drawdownFrom52wHigh == null ? 'muted' : (item.drawdownFrom52wHigh >= 0 ? 'up' : 'down')">{{ formatPercent(item.drawdownFrom52wHigh) }}</div>
+            <div v-if="activeTab !== '中国'" class="trigger-tier" :title="getTriggerTier(item).tooltip">
+              <span v-if="getTriggerTier(item).level > 0" class="tier-pill" :class="`tier-${getTriggerTier(item).level}`">{{ getTriggerTier(item).label }}</span>
+              <span v-else class="muted">--</span>
+            </div>
             <div class="ytd" :class="item.ytdChangePercent == null ? 'muted' : (item.ytdChangePercent >= 0 ? 'up' : 'down')">{{ formatPercent(item.ytdChangePercent) }}</div>
             <div class="one-year" :class="item.oneYearChangePercent == null ? 'muted' : (item.oneYearChangePercent >= 0 ? 'up' : 'down')">{{ formatPercent(item.oneYearChangePercent) }}</div>
             <div class="two-year" :class="item.twoYearChangePercent == null ? 'muted' : (item.twoYearChangePercent >= 0 ? 'up' : 'down')">{{ formatPercent(item.twoYearChangePercent) }}</div>
@@ -350,6 +448,28 @@ onBeforeUnmount(() => { clearInterval(timer); clearInterval(historyTimer); clear
             <div class="low-52w">{{ formatPrice(item.low52w) }}</div>
           </article>
         </div>
+
+        <section v-if="activeTab !== '中国'" class="tier-legend" aria-label="左侧档位规则说明">
+          <div class="tier-legend-head">
+            <strong>左侧回撤档位说明</strong>
+            <span>按各标的「距52周最高」触发 · 10 份资金金字塔加码（1 + 1 + 2 + 3 + 3），单档触发后锁死，跌至下一档再补</span>
+          </div>
+          <div class="tier-legend-rows">
+            <div v-for="group in tierLegendGroups" :key="group.key" class="tier-legend-row" :class="{ current: group.tabs.includes(activeTab) }">
+              <div class="tier-legend-label">
+                <strong>{{ group.label }}</strong>
+                <em v-if="group.tabs.includes(activeTab)">当前适用</em>
+              </div>
+              <div class="tier-legend-items">
+                <div v-for="rule in group.rules" :key="rule.level" class="tier-legend-item">
+                  <span class="tier-pill" :class="`tier-${rule.level}`">{{ rule.level }}档</span>
+                  <b>{{ rule.threshold }}%</b>
+                  <small>买 {{ rule.allocation }} · {{ rule.note }}</small>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
       </section>
     </div>
 
