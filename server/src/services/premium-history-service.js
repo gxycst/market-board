@@ -1,20 +1,53 @@
 const cache = new Map()
 const pending = new Map()
 const CACHE_MS = 6 * 60 * 60 * 1000
-const RETRY_COOLDOWN_MS = 30 * 1000
+const RETRY_COOLDOWN_MS = 5 * 1000
 
 function toEastmoneySecid(symbol) {
   const market = symbol.startsWith('sh') ? '1' : '0'
   return `${market}.${symbol.slice(2)}`
 }
 
-async function fetchUnadjustedDailyCloses(symbol) {
+async function fetchTencentDailyCloses(symbol, minDate = '2010-01-01') {
+  const startYear = Math.max(2005, Number(String(minDate).slice(0, 4)) || 2010)
+  const currentYear = new Date().getFullYear()
+  const ranges = []
+  for (let y = startYear; y <= currentYear; y += 6) {
+    const endYear = Math.min(currentYear + 1, y + 5)
+    ranges.push([`${y}-01-01`, `${endYear}-12-31`])
+  }
+  const chunks = await Promise.all(ranges.map(async ([start, end]) => {
+    const response = await fetch(
+      `https://proxy.finance.qq.com/ifzqgtimg/appstock/app/kline/kline?param=${symbol},day,${start},${end},2000`,
+      {
+        headers: { Referer: 'https://gu.qq.com/', 'User-Agent': 'Mozilla/5.0 MarketBoard/0.1' },
+        signal: AbortSignal.timeout(6000)
+      }
+    )
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    const payload = await response.json()
+    return payload?.data?.[symbol]?.day || []
+  }))
+  const byDate = new Map()
+  for (const rows of chunks) {
+    for (const row of rows) {
+      const date = String(row?.[0] || '')
+      const close = Number(row?.[2])
+      if (date && Number.isFinite(close) && close > 0) byDate.set(date, close)
+    }
+  }
+  return [...byDate.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([date, close]) => ({ date, close }))
+}
+
+async function fetchEastmoneyDailyCloses(symbol) {
   const secid = toEastmoneySecid(symbol)
   const response = await fetch(
     `https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=${secid}&fields1=f1,f2,f3&fields2=f51,f53&klt=101&fqt=0&end=20500101&lmt=10000`,
     {
       headers: { Referer: 'https://quote.eastmoney.com/', 'User-Agent': 'Mozilla/5.0 MarketBoard/0.1' },
-      signal: AbortSignal.timeout(8000)
+      signal: AbortSignal.timeout(5000)
     }
   )
   if (!response.ok) throw new Error(`HTTP ${response.status}`)
@@ -28,7 +61,17 @@ async function fetchUnadjustedDailyCloses(symbol) {
     .filter(item => item.date && Number.isFinite(item.close) && item.close > 0)
 }
 
-async function fetchFundNavMap(code) {
+async function fetchUnadjustedDailyCloses(symbol, minDate) {
+  try {
+    const closes = await fetchTencentDailyCloses(symbol, minDate)
+    if (closes.length) return closes
+  } catch {
+    // 腾讯未复权日线异常时回退东方财富
+  }
+  return fetchEastmoneyDailyCloses(symbol)
+}
+
+async function fetchEastmoneyNavMap(code) {
   const response = await fetch(`https://fund.eastmoney.com/pingzhongdata/${code}.js`, {
     headers: { Referer: 'https://fund.eastmoney.com/', 'User-Agent': 'Mozilla/5.0 MarketBoard/0.1' },
     signal: AbortSignal.timeout(8000)
@@ -47,6 +90,37 @@ async function fetchFundNavMap(code) {
     navMap.set(date, nav)
   }
   return navMap
+}
+
+async function fetchSinaNavMap(code) {
+  const response = await fetch(
+    `https://stock.finance.sina.com.cn/fundInfo/api/openapi.php/CaihuiFundInfoService.getNav?symbol=${code}&page=1&num=5000`,
+    {
+      headers: { Referer: 'https://finance.sina.com.cn/', 'User-Agent': 'Mozilla/5.0 MarketBoard/0.1' },
+      signal: AbortSignal.timeout(8000)
+    }
+  )
+  if (!response.ok) throw new Error(`HTTP ${response.status}`)
+  const payload = await response.json()
+  const rows = payload?.result?.data?.data || []
+  const navMap = new Map()
+  for (const row of rows) {
+    const date = String(row?.fbrq || '').slice(0, 10)
+    const nav = Number(row?.jjjz)
+    if (date && Number.isFinite(nav) && nav > 0) navMap.set(date, nav)
+  }
+  if (!navMap.size) throw new Error('未找到基金历史净值数据')
+  return navMap
+}
+
+async function fetchFundNavMap(code) {
+  try {
+    const navMap = await fetchEastmoneyNavMap(code)
+    if (navMap.size) return navMap
+  } catch {
+    // 天天基金静态脚本异常时回退新浪基金净值接口
+  }
+  return fetchSinaNavMap(code)
 }
 
 export function removeSplitGlitches(points) {
@@ -93,10 +167,12 @@ export async function getPremiumHistory(rawSymbol) {
 
   const task = (async () => {
     const code = symbol.slice(2)
-    const [closes, navMap] = await Promise.all([
-      fetchUnadjustedDailyCloses(symbol),
-      fetchFundNavMap(code)
-    ])
+    const navMap = await fetchFundNavMap(code)
+    let minDate = '9999-99-99'
+    for (const date of navMap.keys()) {
+      if (date < minDate) minDate = date
+    }
+    const closes = await fetchUnadjustedDailyCloses(symbol, minDate)
     const points = []
     for (const item of closes) {
       const nav = navMap.get(item.date)
