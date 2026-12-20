@@ -50,8 +50,9 @@ export class CnbcProvider extends QuoteProvider {
         const price = parseNumeric(entry.last)
         const change = parseNumeric(entry.change)
         const changePercent = parseNumeric(entry.change_pct)
-        const rawHigh52w = parseNumeric(entry.yrhiprice)
-        const rawLow52w = parseNumeric(entry.yrloprice)
+        const include52w = instrument.assetType !== 'futures'
+        const rawHigh52w = include52w ? parseNumeric(entry.yrhiprice) : null
+        const rawLow52w = include52w ? parseNumeric(entry.yrloprice) : null
         const high52w = rawHigh52w != null
           ? (price != null ? Math.max(rawHigh52w, price) : rawHigh52w)
           : null

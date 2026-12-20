@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import Sparkline from './components/Sparkline.vue'
+import PremiumAnalysisModal from './components/PremiumAnalysisModal.vue'
 
 const rows = ref([])
 const histories = ref({})
@@ -16,6 +17,7 @@ const sortStates = ref({})
 const draggingId = ref('')
 const theme = ref('dark')
 const activeTab = ref('标普')
+const analysisItemId = ref('')
 const tabOptions = ['标普', '纳指', '日本', '中国']
 const now = ref(new Date())
 const lastModifiedDate = __BUILD_DATE__
@@ -163,6 +165,23 @@ const tableRows = computed(() => {
 function selectTab(tab) {
   activeTab.value = tab
   localStorage.setItem('market-board-active-tab', tab)
+}
+
+const analysisItem = computed(() => rows.value.find(item => item.id === analysisItemId.value) || null)
+
+const activeGroupAvgPremium = computed(() => {
+  const target = analysisItem.value
+  if (!target) return null
+  const peers = rows.value.filter(
+    item => item.marketGroup === target.marketGroup && item.assetType === 'stock-cn' && Number.isFinite(item.premiumRate)
+  )
+  if (!peers.length) return null
+  return peers.reduce((sum, item) => sum + item.premiumRate, 0) / peers.length
+})
+
+function openPremiumAnalysis(item) {
+  if (!Number.isFinite(item?.premiumRate)) return
+  analysisItemId.value = item.id
 }
 
 const clock = computed(() => lastUpdated.value
@@ -427,7 +446,13 @@ onBeforeUnmount(() => { clearInterval(timer); clearInterval(historyTimer); clear
             </div>
             <Sparkline :values="histories[item.id] || []" :positive="item.changePercent >= 0" />
             <div class="price" :class="item.changePercent >= 0 ? 'up' : 'down'">{{ formatPrice(item.price) }}</div>
-            <div class="premium" :class="item.premiumRate == null ? 'muted' : (item.premiumRate >= 0 ? 'up' : 'down')" :title="Number.isFinite(item.iopv) ? `参考值 ${formatPrice(item.iopv)}` : ''">{{ formatPercent(item.premiumRate) }}</div>
+            <div
+              class="premium"
+              :class="[item.premiumRate == null ? 'muted' : (item.premiumRate >= 0 ? 'up' : 'down'), { 'premium-clickable': item.premiumRate != null }]"
+              :title="item.premiumRate != null ? `${Number.isFinite(item.iopv) ? `参考值 ${formatPrice(item.iopv)} · ` : ''}点击查看溢折率分析` : ''"
+              @pointerdown.stop
+              @click.stop="openPremiumAnalysis(item)"
+            >{{ formatPercent(item.premiumRate) }}</div>
             <div class="change" :class="item.changePercent == null ? 'muted' : (item.changePercent >= 0 ? 'up' : 'down')">{{ formatPercent(item.changePercent) }}</div>
             <div class="one-week" :class="item.oneWeekChangePercent == null ? 'muted' : (item.oneWeekChangePercent >= 0 ? 'up' : 'down')">{{ formatPercent(item.oneWeekChangePercent) }}</div>
             <div class="one-month" :class="item.oneMonthChangePercent == null ? 'muted' : (item.oneMonthChangePercent >= 0 ? 'up' : 'down')">{{ formatPercent(item.oneMonthChangePercent) }}</div>
@@ -473,5 +498,12 @@ onBeforeUnmount(() => { clearInterval(timer); clearInterval(historyTimer); clear
       </section>
     </div>
 
+    <PremiumAnalysisModal
+      v-if="analysisItem"
+      :item="analysisItem"
+      :group-avg-premium="activeGroupAvgPremium"
+      :theme="theme"
+      @close="analysisItemId = ''"
+    />
   </main>
 </template>

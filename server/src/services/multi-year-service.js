@@ -1,8 +1,8 @@
 const cache = new Map()
 const pending = new Map()
 const CACHE_MS = 6 * 60 * 60 * 1000
-const RETRY_COOLDOWN_MS = 60 * 1000
-const CONCURRENCY = 4
+const RETRY_COOLDOWN_MS = 10 * 1000
+const CONCURRENCY = 2
 
 function dateMonthsAgo(months) {
   const date = new Date()
@@ -21,27 +21,13 @@ function findBaseClose(rows, months) {
   return Number.isFinite(match.close) && match.close > 0 ? match.close : null
 }
 
-async function fetchSinaWeekly(symbol) {
-  const response = await fetch(
-    `https://quotes.sina.cn/cn/api/jsonp_v2.php/var%20_data=/CN_MarketDataService.getKLineData?symbol=${symbol}&scale=1680&ma=no&datalen=275`,
-    {
-      headers: { Referer: 'https://finance.sina.com.cn/', 'User-Agent': 'Mozilla/5.0 MarketBoard/0.1' },
-      signal: AbortSignal.timeout(6000)
-    }
-  )
-  if (!response.ok) throw new Error(`HTTP ${response.status}`)
-  const text = await response.text()
-  const start = text.indexOf('[')
-  const end = text.lastIndexOf(']')
-  if (start < 0 || end <= start) throw new Error('invalid sina weekly response')
-  const rows = JSON.parse(text.slice(start, end + 1))
-  return rows
-    .map(row => ({ day: String(row.day || ''), close: Number(row.close) }))
-    .filter(row => row.day && Number.isFinite(row.close) && row.close > 0)
+function toEastmoneySecid(symbol) {
+  const market = symbol.startsWith('sh') ? '1' : '0'
+  return `${market}.${symbol.slice(2)}`
 }
 
 async function fetchTencentWeekly(symbol) {
-  const response = await fetch(`https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=${symbol},week,,,275,qfq`, {
+  const response = await fetch(`https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get?param=${symbol},week,,,275,qfq`, {
     headers: { Referer: 'https://gu.qq.com/', 'User-Agent': 'Mozilla/5.0 MarketBoard/0.1' },
     signal: AbortSignal.timeout(6000)
   })
@@ -51,6 +37,26 @@ async function fetchTencentWeekly(symbol) {
   const rows = entry?.qfqweek || entry?.week || []
   return rows
     .map(row => ({ day: String(row[0] || ''), close: Number(row[2]) }))
+    .filter(row => row.day && Number.isFinite(row.close) && row.close > 0)
+}
+
+async function fetchEastmoneyWeekly(symbol) {
+  const secid = toEastmoneySecid(symbol)
+  const response = await fetch(
+    `https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=${secid}&fields1=f1,f2,f3&fields2=f51,f53&klt=102&fqt=1&end=20500101&lmt=275`,
+    {
+      headers: { Referer: 'https://quote.eastmoney.com/', 'User-Agent': 'Mozilla/5.0 MarketBoard/0.1' },
+      signal: AbortSignal.timeout(6000)
+    }
+  )
+  if (!response.ok) throw new Error(`HTTP ${response.status}`)
+  const payload = await response.json()
+  const rows = payload?.data?.klines || []
+  return rows
+    .map(line => {
+      const [day, close] = String(line).split(',')
+      return { day: String(day || ''), close: Number(close) }
+    })
     .filter(row => row.day && Number.isFinite(row.close) && row.close > 0)
 }
 
@@ -65,9 +71,12 @@ async function fetchMultiYearBases(symbol) {
   const task = (async () => {
     let rows = []
     try {
-      rows = await fetchSinaWeekly(symbol)
-    } catch {
       rows = await fetchTencentWeekly(symbol)
+    } catch {
+      rows = []
+    }
+    if (!rows.length) {
+      rows = await fetchEastmoneyWeekly(symbol)
     }
     if (!rows.length) throw new Error('empty weekly series')
     const value = {

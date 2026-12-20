@@ -1,15 +1,11 @@
 import { instruments } from '../config/instruments.js'
-import { SinaProvider } from '../providers/sina.js'
 import { TencentProvider } from '../providers/tencent.js'
-import { YahooProvider } from '../providers/yahoo.js'
 import { CnbcProvider } from '../providers/cnbc.js'
 import { withCommonFields } from '../providers/base.js'
 import { getMultiYearChanges } from './multi-year-service.js'
 
 const providers = {
-  sina: new SinaProvider(),
   tencent: new TencentProvider(),
-  yahoo: new YahooProvider(),
   cnbc: new CnbcProvider()
 }
 const cache = new Map()

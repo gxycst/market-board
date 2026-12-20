@@ -3,6 +3,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getQuotes } from './services/quote-service.js'
 import { getIntraday } from './services/history-service.js'
+import { getPremiumHistory } from './services/premium-history-service.js'
 
 const app = express()
 const port = Number(process.env.PORT) || 3001
@@ -29,6 +30,16 @@ function calculatePremium(price, iopv) {
   if (!Number.isFinite(price) || !Number.isFinite(iopv) || iopv <= 0) return null
   return (price - iopv) / iopv * 100
 }
+
+app.get('/api/etf/premium-history/:symbol', async (req, res) => {
+  try {
+    const result = await getPremiumHistory(req.params.symbol)
+    res.set('Cache-Control', 'no-store').json(result)
+  } catch (error) {
+    const status = error.message === '无效的 ETF 代码' ? 400 : 502
+    res.status(status).json({ error: error.message || '溢折率历史请求失败' })
+  }
+})
 
 app.get('/api/etf/premium', (req, res) => {
   const price = Number(req.query.price)

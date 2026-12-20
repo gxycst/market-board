@@ -1,8 +1,8 @@
 export const instruments = [
   { id: 'sp500-index', name: '标普500', displayCode: 'SPX', assetType: 'index-global', marketGroup: '标普', provider: 'cnbc', providerSymbol: '.SPX' },
-  { id: 'sp500-future', name: '标普500期货', displayCode: 'ES', assetType: 'futures', marketGroup: '标普', provider: 'sina', providerSymbol: 'hf_ES', parser: 'sinaFuture' },
+  { id: 'sp500-future', name: '标普500期货', displayCode: 'ES', assetType: 'futures', marketGroup: '标普', provider: 'cnbc', providerSymbol: '@SP.1' },
   { id: 'nasdaq-100-index', name: '纳斯达克100', displayCode: 'NDX', assetType: 'index-global', marketGroup: '纳指', provider: 'cnbc', providerSymbol: '.NDX' },
-  { id: 'nasdaq-future', name: '纳指期货', displayCode: 'NQ', assetType: 'futures', marketGroup: '纳指', provider: 'sina', providerSymbol: 'hf_NQ', parser: 'sinaFuture' },
+  { id: 'nasdaq-future', name: '纳指期货', displayCode: 'NQ', assetType: 'futures', marketGroup: '纳指', provider: 'cnbc', providerSymbol: '@ND.1' },
   { id: 'nikkei-225', name: '日经225', displayCode: 'N225', assetType: 'index-global', marketGroup: '日本', provider: 'cnbc', providerSymbol: '.N225' },
   { id: 'topix', name: '东证指数', displayCode: 'TOPIX', assetType: 'index-global', marketGroup: '日本', provider: 'cnbc', providerSymbol: '.TOPX' },
   { id: 'japan-topix-etf-csop', name: '东证南方', displayCode: '513800.SH', assetType: 'stock-cn', marketGroup: '日本', provider: 'tencent', providerSymbol: 'sh513800' },
