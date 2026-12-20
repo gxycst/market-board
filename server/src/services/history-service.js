@@ -2,7 +2,7 @@ import { instruments } from '../config/instruments.js'
 
 const cache = new Map()
 const CACHE_MS = 5 * 60 * 1000
-const CONCURRENCY = 4
+const CONCURRENCY = 3
 
 function toEastmoneySecid(symbol) {
   const market = symbol.startsWith('sh') ? '1' : '0'
@@ -47,12 +47,12 @@ async function fetchSeries(instrument) {
   if (cached && Date.now() - cached.time < CACHE_MS) return cached.values
   let values = []
   try {
-    values = await fetchEastmoneyIntraday(instrument.providerSymbol)
+    values = await fetchTencentMinuteSeries(instrument.providerSymbol)
   } catch {
     values = []
   }
   if (!values.length) {
-    values = await fetchTencentMinuteSeries(instrument.providerSymbol)
+    values = await fetchEastmoneyIntraday(instrument.providerSymbol)
   }
   if (values.length) {
     cache.set(instrument.id, { time: Date.now(), values })

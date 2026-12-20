@@ -22,7 +22,7 @@ app.get('/api/quotes', async (req, res) => {
 app.get('/api/intraday', async (req, res) => {
   try {
     const symbols = String(req.query.symbols || '').split(',').map(value => value.trim().toLowerCase()).filter(Boolean)
-    res.set('Cache-Control', 'private, max-age=300').json({ data: await getIntraday(symbols) })
+    res.set('Cache-Control', 'no-store').json({ data: await getIntraday(symbols) })
   } catch (error) { res.status(502).json({ error: '分时数据请求失败', detail: error.message }) }
 })
 
