@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { getQuotes } from './services/quote-service.js'
 import { getIntraday } from './services/history-service.js'
 import { getPremiumHistory } from './services/premium-history-service.js'
+import { getCompareHistory } from './services/compare-service.js'
 
 const app = express()
 const port = Number(process.env.PORT) || 3001
@@ -38,6 +39,19 @@ app.get('/api/etf/premium-history/:symbol', async (req, res) => {
   } catch (error) {
     const status = error.message === '无效的 ETF 代码' ? 400 : 502
     res.status(status).json({ error: error.message || '溢折率历史请求失败' })
+  }
+})
+
+app.get('/api/compare/history', async (req, res) => {
+  try {
+    const symbols = String(req.query.symbols || '')
+      .split(',')
+      .map(value => value.trim())
+      .filter(Boolean)
+    if (!symbols.length) return res.status(400).json({ error: '请至少提供一个标的代码' })
+    res.set('Cache-Control', 'no-store').json(await getCompareHistory(symbols))
+  } catch (error) {
+    res.status(502).json({ error: error.message || '对比历史数据请求失败' })
   }
 })
 

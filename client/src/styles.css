@@ -303,3 +303,63 @@ body { margin: 0; min-width: 720px; overflow: hidden; }
   .row-grid.premium-grid { grid-template-columns: minmax(82px, 1fr) minmax(56px, .78fr) repeat(17, minmax(42px, 1fr)); column-gap: 0; }
   .row-grid.premium-grid.no-tier-grid { grid-template-columns: minmax(84px, 1fr) minmax(58px, .8fr) repeat(16, minmax(44px, 1fr)); }
 }
+
+.compare-launch-btn { height: 34px; padding: 0 13px; color: #e6f4ff; background: #163252; border: 1px solid #356396; border-radius: 7px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; transition: background-color .15s, border-color .15s, transform .15s; white-space: nowrap; }
+.compare-launch-btn:hover { background: #1e4570; border-color: #5dd7ff; transform: translateY(-1px); }
+.theme-light .compare-launch-btn { color: #0f172a; background: #eff6ff; border-color: #93c5fd; }
+.theme-light .compare-launch-btn:hover { background: #dbeafe; border-color: #3b82f6; }
+
+.compare-modal { width: min(1320px, 96vw); }
+.compare-tr-toggle { display: inline-flex; align-items: center; gap: 6px; margin-right: 4px; color: #9ab3cf; font-size: 12px; cursor: pointer; user-select: none; }
+.compare-tr-toggle input { accent-color: #3b82f6; cursor: pointer; }
+.compare-controls { display: flex; flex-direction: column; gap: 10px; padding: 12px 18px 8px; border-bottom: 1px solid #1a2b40; }
+.compare-chips-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.compare-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.compare-chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; background: #122136; border: 1px solid #28415f; border-radius: 999px; font-size: 12px; color: #e6f0fa; }
+.compare-chip.has-error { border-color: #b91c1c; color: #fca5a5; }
+.compare-chip small { font-size: 11px; color: #f87171; }
+.compare-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; }
+.compare-chip-remove { width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: #8aa3bf; font-size: 14px; line-height: 1; cursor: pointer; }
+.compare-chip-remove:hover { color: #fff; background: #264160; }
+.compare-add-form { display: flex; align-items: center; gap: 6px; }
+.compare-add-form input { width: 165px; height: 30px; padding: 0 10px; color: #e6f0fa; background: #0a111c; border: 1px solid #29415d; border-radius: 7px; font: inherit; font-size: 12px; outline: none; }
+.compare-add-form input:focus { border-color: #5dd7ff; }
+.compare-add-form button { height: 30px; padding: 0 12px; color: #fff; background: #1d4ed8; border: 0; border-radius: 7px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.compare-add-form button:hover { background: #2563eb; }
+.compare-presets-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11px; }
+.compare-presets-label { color: #7e98b5; }
+.compare-preset-btn { height: 24px; padding: 0 8px; color: #9ab3cf; background: #0c1523; border: 1px solid #20344d; border-radius: 6px; font: inherit; font-size: 11px; cursor: pointer; }
+.compare-preset-btn:hover { color: #fff; border-color: #3b82f6; background: #14253d; }
+.compare-input-error { margin-left: 6px; color: #f87171; font-size: 12px; }
+.compare-range-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.compare-custom-dates { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; background: #0a111c; border: 1px solid #1f334b; border-radius: 8px; font-size: 12px; color: #8aa3bf; }
+.compare-custom-dates.active { border-color: #3b82f6; color: #e6f0fa; }
+.compare-custom-dates em { font-style: normal; opacity: .75; }
+.compare-custom-dates input[type="date"] { height: 26px; padding: 0 6px; color: #e6f0fa; background: #111d2e; border: 1px solid #263e5a; border-radius: 5px; font: inherit; font-size: 12px; }
+.compare-chart-wrap { position: relative; height: min(390px, 44vh); min-height: 280px; padding: 6px 12px 0; }
+.compare-modal.is-fullscreen .compare-chart-wrap { flex: 1 1 auto; height: auto; min-height: 260px; }
+.compare-table-wrap { max-height: 220px; overflow-y: auto; border-top: 1px solid #1a2b40; padding: 6px 18px 14px; }
+.compare-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.compare-table th { position: sticky; top: 0; padding: 8px 10px; text-align: right; font-size: 12px; font-weight: 600; color: #7e98b5; background: #0e1726; border-bottom: 1px solid #1e3148; white-space: nowrap; }
+.compare-table th:first-child { text-align: left; }
+.compare-table td { padding: 8px 10px; border-bottom: 1px solid #162436; white-space: nowrap; }
+.compare-table td.num { text-align: right; font-family: "Bahnschrift", "Arial Narrow", Arial, sans-serif; font-variant-numeric: tabular-nums; font-size: 14px; }
+.compare-table td.strong { font-weight: 700; }
+.compare-col-name { display: flex; align-items: center; gap: 10px; }
+.compare-col-name strong { display: block; color: #f1f5f9; font-size: 13px; }
+.compare-col-name span { display: block; max-width: 260px; overflow: hidden; text-overflow: ellipsis; color: #7e98b5; font-size: 11px; }
+
+.theme-light .compare-tr-toggle { color: #475569; }
+.theme-light .compare-controls, .theme-light .compare-table-wrap { border-color: #e5eaf1; }
+.theme-light .compare-chip { background: #f8fafc; border-color: #cbd5e1; color: #0f172a; }
+.theme-light .compare-chip-remove:hover { color: #0f172a; background: #e2e8f0; }
+.theme-light .compare-add-form input { color: #0f172a; background: #fff; border-color: #cbd5e1; }
+.theme-light .compare-preset-btn { color: #475569; background: #f8fafc; border-color: #dbe3ee; }
+.theme-light .compare-preset-btn:hover { color: #0f172a; background: #e2e8f0; border-color: #94a3b8; }
+.theme-light .compare-custom-dates { background: #f1f5f9; border-color: #dbe3ee; color: #475569; }
+.theme-light .compare-custom-dates.active { border-color: #2563eb; color: #0f172a; }
+.theme-light .compare-custom-dates input[type="date"] { color: #0f172a; background: #fff; border-color: #cbd5e1; }
+.theme-light .compare-table th { color: #64748b; background: #fff; border-bottom-color: #e2e8f0; }
+.theme-light .compare-table td { border-bottom-color: #eef2f6; }
+.theme-light .compare-col-name strong { color: #0f172a; }
+.theme-light .compare-col-name span { color: #64748b; }

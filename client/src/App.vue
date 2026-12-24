@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import Sparkline from './components/Sparkline.vue'
 import PremiumAnalysisModal from './components/PremiumAnalysisModal.vue'
+import CompareModal from './components/CompareModal.vue'
 
 const rows = ref([])
 const histories = ref({})
@@ -18,6 +19,7 @@ const draggingId = ref('')
 const theme = ref('dark')
 const activeTab = ref('标普')
 const analysisItemId = ref('')
+const showCompareModal = ref(false)
 const tabOptions = ['标普', '纳指', '日本', '中国']
 const now = ref(new Date())
 const lastModifiedDate = __BUILD_DATE__
@@ -403,6 +405,12 @@ onBeforeUnmount(() => { clearInterval(timer); clearInterval(historyTimer); clear
           </div>
         </div>
         <div class="header-actions">
+          <button
+            class="compare-launch-btn"
+            type="button"
+            title="打开多标的收益对比（支持 2年 / 3年 / 自定义时间）"
+            @click="showCompareModal = true"
+          >收益对比</button>
           <div v-if="activeTab !== '中国'" class="headline-metric headline-primary header-modified">
             <span>美东时间</span>
             <strong>{{ usEasternTime }}</strong>
@@ -504,6 +512,12 @@ onBeforeUnmount(() => { clearInterval(timer); clearInterval(historyTimer); clear
       :group-avg-premium="activeGroupAvgPremium"
       :theme="theme"
       @close="analysisItemId = ''"
+    />
+
+    <CompareModal
+      v-if="showCompareModal"
+      :theme="theme"
+      @close="showCompareModal = false"
     />
   </main>
 </template>
